@@ -1,0 +1,229 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <title>Hockey Motion — 1タップ動作解析 PWA</title>
+  <meta name="description" content="スマホのブラウザで練習動画を選ぶだけ。MediaPipe骨格33点＋軽量パック追跡＋DTW同期でプロや過去の自分と即比較できる完全オフライン無料PWA。" />
+  <meta name="theme-color" content="#0b0f14" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="HockeyMotion" />
+  <link rel="manifest" href="./manifest.webmanifest" />
+  <link rel="icon" type="image/svg+xml" href="./icons/icon.svg" />
+  <link rel="apple-touch-icon" href="./icons/icon-192.png" />
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Top Bar: 1-Tap Video Picker + Surface Preset + Pro Selector -->
+    <header class="topbar">
+      <div class="topbar-primary">
+        <div class="brand">
+          <img src="./icons/icon.svg" alt="" class="brand-icon" width="32" height="32" />
+          <div>
+            <h1 class="brand-title">Hockey Motion</h1>
+            <div class="brand-sub">
+              <span>1タップ最速版</span>
+              <span id="offline-status" class="status-tag">ローカル完結</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="primary-actions">
+          <label class="btn btn-primary btn-pick" for="video-file-input" id="btn-pick-video">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+              <path d="M15 10l4.55-2.28A1 1 0 0121 8.62v6.76a1 1 0 01-1.45.9L15 14M5 18h8a2 2 0 002-2V8a2 2 0 00-2-2H5a2 2 0 00-2 2v8a2 2 0 002 2z" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+            </svg>
+            <span>動画を選ぶ</span>
+          </label>
+          <input type="file" id="video-file-input" accept="video/*" hidden />
+        </div>
+      </div>
+
+      <div class="topbar-controls">
+        <!-- Surface / Puck Color Preset Chips -->
+        <div class="chip-strip" role="group" aria-label="サーフェス・パック色切替">
+          <button type="button" class="surface-chip active" data-surface="auto">自動</button>
+          <button type="button" class="surface-chip" data-surface="inline_green"><span class="dot dot-green"></span>インライン緑</button>
+          <button type="button" class="surface-chip" data-surface="inline_orange"><span class="dot dot-orange"></span>インライン橙</button>
+          <button type="button" class="surface-chip" data-surface="ice_black"><span class="dot dot-ice"></span>氷上黒</button>
+        </div>
+
+        <!-- Comparison Reference Selector (Pro Template or Past Self) -->
+        <div class="ref-selector">
+          <select id="pro-select" class="select-control" aria-label="比較対象プロテンプレート">
+            <option value="auto">比較: 自動推奨（プロ）</option>
+            <option value="stickhandling">プロ: ハンドリング（正面）</option>
+            <option value="forward_stride">プロ: ストライド（横）</option>
+            <option value="crossover">プロ: クロスオーバー（正面）</option>
+          </select>
+          <label class="btn btn-ghost btn-sm" for="pro-json-input" title="ルートB等で作成したカスタムお手本JSONを読み込み">
+            +JSON
+          </label>
+          <input type="file" id="pro-json-input" accept=".json,application/json" hidden />
+        </div>
+      </div>
+    </header>
+
+    <!-- Main Content: Player + Bottom Tabs (Side Panel on iPad/Desktop) -->
+    <main class="main-layout">
+      <!-- Player Section -->
+      <section class="player-section panel" aria-label="メイン比較プレイヤー">
+        <div class="stage-toolbar">
+          <div class="segmented" role="tablist" aria-label="表示モード">
+            <button type="button" class="active" data-mode="overlay" id="btn-mode-overlay">Overlay</button>
+            <button type="button" data-mode="sidebyside" id="btn-mode-sbs">Side-by-Side</button>
+          </div>
+
+          <div class="layer-chips">
+            <button type="button" class="layer-chip on" data-layer="mine"><span class="dot dot-cyan"></span>自分</button>
+            <button type="button" class="layer-chip on" data-layer="pro"><span class="dot dot-pro"></span>比較</button>
+            <button type="button" class="layer-chip on" data-layer="trail"><span class="dot dot-green"></span>軌跡</button>
+            <button type="button" class="layer-chip" id="btn-relock-mode" title="パックが外れた時に動画上のパックを1タップして再ロック">🎯 パック補正</button>
+          </div>
+        </div>
+
+        <!-- Viewport -->
+        <div class="stage-viewport" id="stage-viewport">
+          <!-- Overlay View -->
+          <div class="stage-view active" id="view-overlay">
+            <video id="video-overlay" playsinline muted preload="auto" hidden></video>
+            <canvas id="canvas-overlay"></canvas>
+            <div class="stage-badge" id="stage-ref-badge">
+              <span style="color:var(--mine)">● 自分</span>
+              <span style="color:var(--text-muted)">vs</span>
+              <span style="color:var(--pro)" id="ref-badge-label">● プロ</span>
+            </div>
+            <div class="stage-hud tabular" id="stage-hud">
+              <div><span>膝</span> <strong id="hud-knee">--°</strong></div>
+              <div><span>前傾</span> <strong id="hud-lean">--°</strong></div>
+              <div id="hud-head-badge" class="head-tag up">HEAD UP</div>
+            </div>
+            <div class="relock-banner" id="relock-banner" hidden>
+              動画上のパックを1回タップしてください（HSV色と位置を再ロック）
+            </div>
+          </div>
+
+          <!-- Side-by-Side View -->
+          <div class="stage-view" id="view-sidebyside">
+            <div class="sbs-grid">
+              <div class="sbs-pane">
+                <span class="stage-badge" style="color:var(--mine)">自分 <span class="tabular" id="sbs-mine-f">F0</span></span>
+                <video id="video-sbs" playsinline muted preload="auto" hidden></video>
+                <canvas id="canvas-sbs-mine"></canvas>
+              </div>
+              <div class="sbs-pane">
+                <span class="stage-badge" style="color:var(--pro)"><span id="sbs-pro-label">プロ</span> <span class="tabular" id="sbs-pro-f">F0</span></span>
+                <canvas id="canvas-sbs-pro"></canvas>
+              </div>
+            </div>
+          </div>
+
+          <!-- Analysis Progress Overlay -->
+          <div class="progress-overlay" id="progress-overlay" hidden>
+            <div class="progress-card">
+              <div class="progress-title">ローカル解析中（通信なし）</div>
+              <div class="progress-stage" id="progress-stage">準備中...</div>
+              <div class="progress-bar-track">
+                <div class="progress-bar-fill" id="progress-bar-fill" style="width: 4%"></div>
+              </div>
+              <div class="progress-sub">480px縮小・30fps間引きで省メモリ処理中</div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Playback Controls -->
+        <div class="transport">
+          <div class="scrubber-wrap">
+            <div class="scrubber-markers" id="scrubber-markers"></div>
+            <input type="range" id="frame-slider" class="timeline" min="0" max="119" value="0" aria-label="フレーム位置" />
+          </div>
+
+          <div class="transport-row">
+            <div class="transport-left">
+              <button type="button" class="btn btn-primary btn-sm" id="btn-play">▶ 再生</button>
+              <button type="button" class="btn btn-sm" id="btn-prev" aria-label="1フレーム戻る">◀ -1f</button>
+              <button type="button" class="btn btn-sm" id="btn-next" aria-label="1フレーム進む">+1f ▶</button>
+              <span class="timecode tabular"><strong id="tc-frame">0</strong>/<span id="tc-total">120</span>f</span>
+            </div>
+
+            <div class="transport-right">
+              <div class="segmented" aria-label="再生速度">
+                <button type="button" data-speed="0.25">0.25x</button>
+                <button type="button" data-speed="0.5" class="active">0.5x</button>
+                <button type="button" data-speed="1">1.0x</button>
+              </div>
+              <button type="button" class="layer-chip on" id="btn-dtw" title="DTW自動同期 ON/OFF">DTW</button>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Bottom / Side 3-Tab Panel -->
+      <aside class="tabs-section panel" aria-label="解析タブ">
+        <nav class="tab-bar" role="tablist">
+          <button type="button" class="tab-btn active" data-tab="summary" role="tab" id="tab-btn-summary">診断サマリー</button>
+          <button type="button" class="tab-btn" data-tab="chart" role="tab" id="tab-btn-chart">波形グラフ</button>
+          <button type="button" class="tab-btn" data-tab="logs" role="tab" id="tab-btn-logs">練習ログ <span id="log-count-pill" class="count-pill">0</span></button>
+        </nav>
+
+        <!-- Tab 1: Summary & Top Coaching Diffs -->
+        <div class="tab-panel active" id="tab-summary" role="tabpanel">
+          <div class="auto-meta-bar" id="auto-meta-bar"></div>
+          <div class="demo-bar" id="demo-bar">
+            <span>デモ表示中:</span>
+            <button type="button" class="btn btn-ghost btn-sm" data-demo="stickhandling">ハンドリング</button>
+            <button type="button" class="btn btn-ghost btn-sm" data-demo="forward_stride">ストライド</button>
+          </div>
+          <div class="kpi-grid" id="kpi-grid"></div>
+          <div class="section-label">改善ポイント（タップで該当フレームへジャンプ）</div>
+          <div class="diff-list" id="diff-list"></div>
+          <div class="summary-footer">
+            <button type="button" class="btn btn-sm" id="btn-save-log">練習ログに保存</button>
+            <button type="button" class="btn btn-ghost btn-sm" id="btn-export-json">JSON書き出し</button>
+          </div>
+        </div>
+
+        <!-- Tab 2: Synchronized Waveform Chart -->
+        <div class="tab-panel" id="tab-chart" role="tabpanel">
+          <div class="chart-metric-bar" id="chart-metric-bar">
+            <button type="button" class="layer-chip on" data-metric="knee">膝角</button>
+            <button type="button" class="layer-chip" data-metric="puck_x">パック左右</button>
+            <button type="button" class="layer-chip" data-metric="torso_lean">上体前傾</button>
+            <button type="button" class="layer-chip" data-metric="shin">すね傾き</button>
+            <button type="button" class="layer-chip" data-metric="head_pitch">ルックアップ</button>
+          </div>
+          <div class="chart-box">
+            <canvas id="metric-chart"></canvas>
+          </div>
+          <div class="chart-footer">
+            <div class="legend-row">
+              <span><i class="swatch swatch-mine"></i>自分</span>
+              <span><i class="swatch swatch-pro"></i>比較対象</span>
+            </div>
+            <div class="tabular" id="chart-readout">--</div>
+          </div>
+          <div class="offset-row">
+            <label for="offset-slider">同期ズレ微調整</label>
+            <input type="range" id="offset-slider" min="-30" max="30" value="0" />
+            <span class="tabular" id="offset-val">0f</span>
+          </div>
+        </div>
+
+        <!-- Tab 3: IndexedDB Practice Logs ("1週間前の自分" comparison) -->
+        <div class="tab-panel" id="tab-logs" role="tabpanel">
+          <div class="logs-hint">
+            解析JSONのみを端末（IndexedDB）へ軽量保存します。「比較」を押すと過去の自分とDTW比較できます。
+          </div>
+          <div class="log-list" id="log-list"></div>
+        </div>
+      </aside>
+    </main>
+  </div>
+
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+  <script type="module" src="./js/app.js"></script>
+</body>
+</html>
