@@ -1,3 +1,7 @@
+> **移行のお知らせ**
+> このリポジトリは統合モノレポ **[HockeyMotion](https://github.com/kentotanaka22209/HockeyMotion)** へ移行しました。
+> 本リポジトリおよび旧URLは当面残りますが、Web PWAの最新版は **[https://kentotanaka22209.github.io/HockeyMotion/](https://kentotanaka22209.github.io/HockeyMotion/)** を、ソースコードや更新情報は **[HockeyMotion](https://github.com/kentotanaka22209/HockeyMotion)** をご利用ください（iOS `.ipa`はGitHub Releases、1セルColabも同梱）。
+
 # Hockey Motion — 1タップ最速版 PWA（ルートA）
 
 ColabもGoogle Drive転送も不要。**スマホ・iPadのブラウザで練習動画を選ぶだけ（1タップ）**で、100%端末ローカル解析し、その場でプロのお手本や過去の自分と比較できる完全無料・オフライン対応PWAです。
